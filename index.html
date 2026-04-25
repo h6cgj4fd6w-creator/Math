@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Arcade Hub</title>
+
+<style>
+*{box-sizing:border-box;font-family:system-ui,-apple-system,BlinkMacSystemFont,sans-serif}
+body{
+  margin:0;
+  background:#0f172a;
+  color:#e5e7eb;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  padding:20px;
+}
+h1{
+  margin:10px 0 20px;
+  text-transform:uppercase;
+  letter-spacing:3px;
+}
+.card{
+  background:#1e293b;
+  padding:20px;
+  border-radius:16px;
+  border:1px solid #334155;
+  box-shadow:0 18px 40px rgba(0,0,0,.6);
+}
+button{
+  background:#3b82f6;
+  border:none;
+  padding:10px 16px;
+  border-radius:999px;
+  color:#fff;
+  cursor:pointer;
+  margin:5px;
+}
+#menu-buttons button{
+  width:120px;
+}
+#difficulty-buttons{
+  margin-bottom:10px;
+}
+#game-canvas{
+  background:#000;
+  border-radius:10px;
+  border:1px solid #334155;
+  image-rendering:pixelated;
+}
+.status{
+  margin-top:10px;
+  font-size:1rem;
+  min-height:20px;
+}
+.hidden{
+  display:none;
+}
+</style>
+</head>
+
+<body>
+
+<h1>Arcade Hub</h1>
+
+<div class="card">
+
+  <!-- GAME MENU -->
+  <div id="menu-buttons">
+    <button data-game="pixel">Pixel Racer</button>
+    <button data-game="paddle">Paddle Smash</button>
+    <button data-game="space">Space Blaster</button>
+  </div>
+
+  <!-- DIFFICULTY (Pixel Racer only) -->
+  <div id="difficulty-buttons" class="hidden">
+    <button data-diff="easy">Easy</button>
+    <button data-diff="medium">Medium</button>
+    <button data-diff="hard">Hard</button>
+  </div>
+
+  <canvas id="game-canvas" width="300" height="500"></canvas>
+  <div class="status" id="game-status">Choose a game.</div>
+  <button id="restart-btn" class="hidden">Restart</button>
+</div>
+
+<script>
+/* ============================
+   PIXEL RACER — CORE ENGINE
+   ============================ */
+
+const canvas = document.getElementById("game-canvas");
+const ctx = canvas.getContext("2d");
+
+// Lane positions
+const laneX = [70, 150, 230];
+
+// Player state
+let playerLane = 1;
+let playerY = 400;
+
+// Game state
+let pixelDifficulty = null;
+let pixelEnemySpeed = 3;
+let pixelSpawnRate = 1000;
+let pixelEnemies = [];
+let pixelSpawnTimer = null;
+let pixelRunning = false;
+let pixelScore = 0;
+
+/* Difficulty presets */
+const difficultySettings = {
+  easy:   { speed: 2, spawn: 1300 },
+  medium: { speed: 3, spawn: 1000 },
+  hard:   { speed: 4, spawn: 700 }
+};
+
+/* Draw road */
+function pixelDrawRoad() {
+  ctx.fillStyle = "#0f172a";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  ctx.strokeStyle = "#334155";
+  ctx.lineWidth = 4;
+
+  ctx.beginPath();
+  ctx.moveTo(110, 0);
+  ctx.lineTo(110, 500);
+  ctx.moveTo(190, 0);
+  ctx.lineTo(190, 500);
+  ctx.stroke();
+}
+
+/* Draw player */
+function pixelDrawPlayer() {
+  ctx.fillStyle = "#22c55e";
+  ctx.fillRect(laneX[playerLane] - 20, playerY, 40, 60);
+}
+
+/* Draw score */
+function pixelDrawScore() {
+  ctx.fillStyle = "#e5e7eb";
+  ctx.font = "18px monospace";
+  ctx.fillText("Score: " + pixelScore, 10, 25);
+}
+
+/* Render everything */
+function pixelRender() {
+  pixelDrawRoad();
+  pixelDrawPlayer();
+  pixelDrawScore();
+}
+/* ============================
+   PIXEL RACER — ENEMIES + COLLISION
+   ============================ */
+
+function pixelSpawnEnemy() {
+  const lane = Math.floor(Math.random() * 3);
+
+  pixelEnemies.push({
+    lane: lane,
+    x: laneX[lane] - 20,
+    y: -80
+  });
+}
+
+function pixelDrawEnemies() {
+  ctx.fillStyle = "#ef4444";
+  pixelEnemies.forEach(e => {
+    ctx.fillRect(e.x, e.y, 40, 60);
+  });
+}
+
+function pixelUpdateEnemies() {
+  pixelEnemies.forEach(e => e.y += pixelEnemySpeed);
+
+  // Remove off-screen enemies
+  pixelEnemies = pixelEnemies.filter(e => e.y < 600);
+
+  // Collision detection
+  pixelEnemies.forEach(e => {
+    const sameLane = e.lane === playerLane;
+    const overlapY = e.y + 60 > playerY && e.y < playerY + 60;
+
+    if (sameLane && overlapY) {
+      pixelRunning = false;
+      clearInterval(pixelSpawnTimer);
+
+      document.getElementById("game-status").textContent =
+        "Crash! Final Score: " + pixelScore;
+    }
+  });
+}
+
+function pixelUpdateScore() {
+  if (pixelRunning) pixelScore++;
+}
+/* ============================
+   GAME SWITCHING SYSTEM
+   ============================ */
+
+let currentGame = null;
+
+const menuButtons = document.querySelectorAll("#menu-buttons button");
+const diffButtons = document.querySelectorAll("#difficulty-buttons button");
+const restartBtn = document.getElementById("restart-btn");
+const statusBox = document.getElementById("game-status");
+const diffBox = document.getElementById("difficulty-buttons");
+
+menuButtons.forEach(btn => {
+  btn.onclick = () => {
+    currentGame = btn.dataset.game;
+    restartBtn.classList.remove("hidden");
+
+    if (currentGame === "pixel") {
+      diffBox.classList.remove("hidden");
+      statusBox.textContent = "Choose a difficulty.";
+    } else {
+      diffBox.classList.add("hidden");
+      statusBox.textContent = "Game loaded.";
+      startOtherGame();
+    }
+  };
+});
+
+/* ============================
+   PIXEL RACER — DIFFICULTY
+   ============================ */
+
+diffButtons.forEach(btn => {
+  btn.onclick = () => {
+    pixelDifficulty = btn.dataset.diff;
+
+    pixelEnemySpeed = difficultySettings[pixelDifficulty].speed;
+    pixelSpawnRate = difficultySettings[pixelDifficulty].spawn;
+
+    statusBox.textContent = "Press LEFT or RIGHT to start.";
+    pixelReset();
+  };
+});
+
+/* ============================
+   PIXEL RACER — RESET
+   ============================ */
+
+function pixelReset() {
+  clearInterval(pixelSpawnTimer);
+  pixelEnemies = [];
+  pixelScore = 0;
+  playerLane = 1;
+  pixelRunning = false;
+  pixelRender();
+}
+
+/* ============================
+   PIXEL RACER — GAME LOOP
+   ============================ */
+
+function pixelLoop() {
+  if (!pixelRunning) return;
+
+  pixelUpdateEnemies();
+  pixelUpdateScore();
+
+  pixelRender();
+  pixelDrawEnemies();
+
+  requestAnimationFrame(pixelLoop);
+}
+
+function pixelStart() {
+  clearInterval(pixelSpawnTimer);
+
+  pixelEnemies = [];
+  pixelScore = 0;
+  pixelRunning = true;
+
+  statusBox.textContent = "Racing...";
+
+  pixelSpawnTimer = setInterval(pixelSpawnEnemy, pixelSpawnRate);
+
+  pixelLoop();
+}
+
+/* ============================
+   PIXEL RACER — CONTROLS
+   ============================ */
+
+document.addEventListener("keydown", e => {
+  if (currentGame !== "pixel") return;
+
+  if (!pixelRunning && pixelDifficulty) {
+    pixelStart();
+  }
+
+  if (e.key === "ArrowLeft" && playerLane > 0) playerLane--;
+  if (e.key === "ArrowRight" && playerLane < 2) playerLane++;
+});
+
+/* ============================
+   PADDLE SMASH (Breakout)
+   ============================ */
+
+let paddleX = 120;
+let ballX = 150, ballY = 250;
+let ballVX = 3, ballVY = -3;
+let paddleRunning = false;
+
+function paddleReset() {
+  paddleX = 120;
+  ballX = 150;
+  ballY = 250;
+  ballVX = 3;
+  ballVY = -3;
+  paddleRunning = true;
+}
+
+function paddleLoop() {
+  if (!paddleRunning) return;
+
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0,0,300,500);
+
+  // paddle
+  ctx.fillStyle = "#3b82f6";
+  ctx.fillRect(paddleX, 470, 80, 15);
+
+  // ball
+  ctx.fillStyle = "#eab308";
+  ctx.beginPath();
+  ctx.arc(ballX, ballY, 8, 0, Math.PI*2);
+  ctx.fill();
+
+  ballX += ballVX;
+  ballY += ballVY;
+
+  // walls
+  if (ballX < 8 || ballX > 292) ballVX *= -1;
+  if (ballY < 8) ballVY *= -1;
+
+  // paddle bounce
+  if (ballY > 460 && ballX > paddleX && ballX < paddleX + 80) {
+    ballVY *= -1;
+  }
+
+  // lose
+  if (ballY > 500) {
+    paddleRunning = false;
+    statusBox.textContent = "You missed!";
+  }
+
+  requestAnimationFrame(paddleLoop);
+}
+
+document.addEventListener("mousemove", e => {
+  if (currentGame === "paddle") {
+    const rect = canvas.getBoundingClientRect();
+    paddleX = e.clientX - rect.left - 40;
+  }
+});
+
+/* ============================
+   SPACE BLASTER
+   ============================ */
+
+let shipX = 150;
+let bullets = [];
+let aliens = [];
+let spaceRunning = false;
+
+function spaceReset() {
+  shipX = 150;
+  bullets = [];
+  aliens = [];
+  spaceRunning = true;
+
+  // spawn aliens
+  for (let i = 0; i < 5; i++) {
+    aliens.push({ x: 50 + i*50, y: 50 });
+  }
+}
+
+function spaceLoop() {
+  if (!spaceRunning) return;
+
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0,0,300,500);
+
+  // ship
+  ctx.fillStyle = "#22c55e";
+  ctx.fillRect(shipX - 15, 450, 30, 30);
+
+  // bullets
+  ctx.fillStyle = "#e5e7eb";
+  bullets.forEach(b => b.y -= 5);
+  bullets = bullets.filter(b => b.y > 0);
+  bullets.forEach(b => ctx.fillRect(b.x - 2, b.y, 4, 10));
+
+  // aliens
+  ctx.fillStyle = "#ef4444";
+  aliens.forEach(a => ctx.fillRect(a.x, a.y, 30, 30));
+
+  // collisions
+  bullets.forEach(b => {
+    aliens.forEach(a => {
+      if (b.x > a.x && b.x < a.x + 30 && b.y < a.y + 30) {
+        a.dead = true;
+        b.dead = true;
+      }
+    });
+  });
+
+  aliens = aliens.filter(a => !a.dead);
+  bullets = bullets.filter(b => !b.dead);
+
+  if (aliens.length === 0) {
+    spaceRunning = false;
+    statusBox.textContent = "You win!";
+  }
+
+  requestAnimationFrame(spaceLoop);
+}
+
+document.addEventListener("keydown", e => {
+  if (currentGame === "space") {
+    if (e.key === "ArrowLeft") shipX -= 10;
+    if (e.key === "ArrowRight") shipX += 10;
+    if (e.key === " ") bullets.push({ x: shipX, y: 440 });
+  }
+});
+
+/* ============================
+   START NON-PIXEL GAMES
+   ============================ */
+
+function startOtherGame() {
+  clearInterval(pixelSpawnTimer);
+
+  if (currentGame === "paddle") {
+    paddleReset();
+    paddleLoop();
+  }
+
+  if (currentGame === "space") {
+    spaceReset();
+    spaceLoop();
+  }
+}
+
+/* ============================
+   RESTART BUTTON
+   ============================ */
+
+restartBtn.onclick = () => {
+  if (currentGame === "pixel") {
+    pixelReset();
+    statusBox.textContent = "Choose a difficulty why cz were playing bendy.";
+  }
+  if (currentGame === "paddle") {
+    paddleReset();
+    paddleLoop();
+  }
+  if (currentGame === "space") {
+    spaceReset();
+    spaceLoop();
+  }
+};
+</script>
+
+</body>
+</html>
